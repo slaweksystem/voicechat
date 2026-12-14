@@ -185,3 +185,47 @@ def test_session_control_end_chat_and_silence_ms(tmp_path, monkeypatch) -> None:
         assert msg["type"] == "cancelled"
 
 
+@pytest.mark.asyncio
+async def test_ws_events_unblocks_uvicorn_graceful_shutdown(tmp_path) -> None:
+    import asyncio
+    import socket
+    import uvicorn
+    import websockets
+
+    settings = ServerSettings(preferences_path=tmp_path / "prefs.json")
+    app = create_app(settings, load_models_on_startup=False)
+
+    # Pick an ephemeral free localhost port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    server = uvicorn.Server(config)
+    serve_task = asyncio.create_task(server.serve())
+
+    try:
+        for _ in range(50):
+            if server.started:
+                break
+            await asyncio.sleep(0.05)
+        assert server.started
+
+        async with websockets.connect(f"ws://127.0.0.1:{port}/ws/events") as ws:
+            snap = await asyncio.wait_for(ws.recv(), timeout=2.0)
+            assert '"type": "snapshot"' in snap or '"type":"snapshot"' in snap
+            assert len(app.state.runtime.events._subscribers) == 1
+
+            # Trigger Ctrl+C equivalent while /ws/events is open
+            server.should_exit = True
+            await asyncio.wait_for(serve_task, timeout=2.0)
+
+        assert len(app.state.runtime.events._subscribers) == 0
+    finally:
+        server.should_exit = True
+        if not serve_task.done():
+            serve_task.cancel()
+            await asyncio.gather(serve_task, return_exceptions=True)
+
+
+

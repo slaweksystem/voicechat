@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -212,15 +213,33 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
 
         loop = asyncio.get_running_loop()
         chunk_queue: asyncio.Queue[bytes | BaseException | None] = asyncio.Queue(maxsize=16)
+        stop_event = threading.Event()
+
+        def _put_item(item: bytes | BaseException | None) -> bool:
+            """Enqueue an item without deadlocking if the consumer disconnected."""
+            while not stop_event.is_set():
+                fut = asyncio.run_coroutine_threadsafe(
+                    asyncio.wait_for(chunk_queue.put(item), timeout=0.25),
+                    loop,
+                )
+                try:
+                    fut.result()
+                    return True
+                except asyncio.TimeoutError:
+                    continue
+                except RuntimeError:
+                    return False
+            return False
 
         def _producer() -> None:
             try:
                 for pcm_chunk in runtime.tts.stream_pcm16(body.text, voice=voice, speed=speed):
-                    asyncio.run_coroutine_threadsafe(chunk_queue.put(pcm_chunk), loop).result()
+                    if stop_event.is_set() or not _put_item(pcm_chunk):
+                        return
             except BaseException as exc:  # noqa: BLE001
-                asyncio.run_coroutine_threadsafe(chunk_queue.put(exc), loop).result()
+                _put_item(exc)
             finally:
-                asyncio.run_coroutine_threadsafe(chunk_queue.put(None), loop).result()
+                _put_item(None)
 
         async def _audio_generator() -> AsyncIterator[bytes]:
             await runtime.events.publish({"type": "speaking", "text": body.text, "voice": voice})
@@ -234,7 +253,16 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
                         raise item
                     yield item
             finally:
-                await producer_task
+                stop_event.set()
+                while not chunk_queue.empty():
+                    try:
+                        chunk_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                try:
+                    await producer_task
+                except asyncio.CancelledError:
+                    pass
                 await runtime.events.publish({"type": "state", "state": "idle"})
 
         return StreamingResponse(
@@ -253,13 +281,41 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
             await websocket.close(code=4401)
             return
         await websocket.accept()
-        try:
-            async with runtime.events.subscribe() as queue:
+        async with runtime.events.subscribe() as queue:
+            async def _sender() -> None:
                 while True:
                     event = await queue.get()
                     await websocket.send_json(event)
-        except WebSocketDisconnect:
-            pass
+
+            async def _receiver() -> None:
+                while True:
+                    message = await websocket.receive()
+                    if message.get("type") == "websocket.disconnect":
+                        return
+
+            sender_task = asyncio.create_task(_sender())
+            receiver_task = asyncio.create_task(_receiver())
+            try:
+                done, pending = await asyncio.wait(
+                    {sender_task, receiver_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                for task in done:
+                    exc = task.exception()
+                    if exc is not None and not isinstance(
+                        exc, (WebSocketDisconnect, asyncio.CancelledError)
+                    ):
+                        raise exc
+            except (WebSocketDisconnect, asyncio.CancelledError):
+                pass
+            finally:
+                for task in (sender_task, receiver_task):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(sender_task, receiver_task, return_exceptions=True)
 
     @app.websocket("/ws/stt")
     async def ws_stt(
@@ -299,6 +355,7 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
         speech_start_time: float | None = None
         stop_requested = False
         cancelled = False
+        disconnected = False
 
         await runtime.events.publish({"type": "state", "state": "listening"})
 
@@ -366,6 +423,7 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
                     continue
 
                 if message.get("type") == "websocket.disconnect":
+                    disconnected = True
                     break
 
                 if message.get("text"):
@@ -421,10 +479,16 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
                     break
 
             if partial_task is not None:
+                if disconnected:
+                    partial_task.cancel()
                 try:
                     await partial_task
-                except Exception:  # noqa: BLE001
+                except (Exception, asyncio.CancelledError):  # noqa: BLE001
                     pass
+
+            if disconnected:
+                await runtime.events.publish({"type": "state", "state": "idle"})
+                return
 
             if cancelled:
                 await websocket.send_json({"type": "cancelled", "text": ""})
@@ -444,7 +508,7 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
             else:
                 await websocket.send_json({"type": "final", "text": "", "duration_s": 0.0})
                 await runtime.events.publish({"type": "state", "state": "idle"})
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, asyncio.CancelledError):
             await runtime.events.publish({"type": "state", "state": "idle"})
         except Exception as exc:  # noqa: BLE001
             logger.exception("STT WebSocket error")
@@ -466,7 +530,13 @@ def main() -> None:
     )
     settings = ServerSettings()
     app = create_app(settings)
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
+    uvicorn.run(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_level="info",
+        timeout_graceful_shutdown=3,
+    )
 
 
 if __name__ == "__main__":
