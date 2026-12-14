@@ -30,7 +30,8 @@ INSTRUCTIONS = (
     "2. Do NOT drop back to text-only mode between turns — keep calling `converse(...)` so the user can "
     "hear your reply, think as long as they want, and speak again seamlessly.\n"
     "3. Exit voice mode ONLY when the user explicitly asks to stop (e.g. 'stop voice chat', 'exit voice mode', "
-    "'goodbye', 'switch to text') OR when a tool returns `[Voice chat ended by user]`.\n"
+    "'goodbye', 'switch to text') OR when a tool returns `[Voice chat ended by user]`. Never ask or suggest "
+    "ending or wrapping up the voice chat on your own.\n"
     "4. Use `timeout_s=0` (default) so the microphone waits patiently while the user thinks before answering.\n\n"
     "SPOKEN BREVITY & STYLE RULES (CRITICAL — THIS IS A VOICE CALL, NOT TEXT CHAT):\n"
     "5. Keep every spoken reply SHORT and punchy: default to 1–3 brief sentences (roughly 15–45 words). "
@@ -46,7 +47,7 @@ client = VoicechatClient(settings)
 mcp = MCPServer("voicechat", instructions=INSTRUCTIONS)
 
 _CONTINUE_HINT = (
-    "\n\n[Voice chat is ACTIVE — reply via `converse(...)` unless the user asked to end voice chat. "
+    "\n\n[Voice chat is ACTIVE — reply via `converse(...)`. "
     "Keep your spoken reply short and natural (1–3 brief sentences, no bloat).]"
 )
 
