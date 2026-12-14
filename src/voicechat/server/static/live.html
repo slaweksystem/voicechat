@@ -44,6 +44,28 @@
       font-weight: 600;
       font-size: 16px;
     }
+    .nav {
+      display: inline-flex;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav a:hover { color: var(--text); }
+    .nav a.active {
+      background: #21262d;
+      color: var(--text);
+    }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -190,6 +212,10 @@
   <header>
     <div class="brand">
       <span>Voicechat</span>
+      <nav class="nav" aria-label="Views">
+        <a id="navLive" href="/live" class="active">Live</a>
+        <a id="navStudio" href="/studio">Studio</a>
+      </nav>
       <span id="statusPill" class="pill idle">
         <span class="dot"></span>
         <span id="statusText">Connecting...</span>
@@ -250,6 +276,11 @@
     const params = new URLSearchParams(window.location.search);
     const apiKey = params.get("api_key") || "";
     const authHeaders = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+    if (apiKey) {
+      const qs = `?api_key=${encodeURIComponent(apiKey)}`;
+      document.getElementById("navLive").href = `/live${qs}`;
+      document.getElementById("navStudio").href = `/studio${qs}`;
+    }
 
     let currentState = "idle";
     let waitStartMs = null;
@@ -379,6 +410,15 @@
           og.appendChild(opt);
         }
         voiceSelect.appendChild(og);
+      }
+      if (data.active_voice && ![...voiceSelect.options].some(o => o.value === data.active_voice)) {
+        const og = document.createElement("optgroup");
+        og.label = "Active Blend";
+        const opt = document.createElement("option");
+        opt.value = data.active_voice;
+        opt.textContent = `Blend (${data.active_voice})`;
+        og.appendChild(opt);
+        voiceSelect.prepend(og);
       }
       if ([...voiceSelect.options].some(o => o.value === data.active_voice)) {
         voiceSelect.value = data.active_voice;

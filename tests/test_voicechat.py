@@ -44,8 +44,11 @@ def test_server_http_endpoints_and_auth(tmp_path) -> None:
     app = create_app(settings, load_models_on_startup=False)
     client = TestClient(app)
 
-    # /live page is always accessible
+    # /live and /studio pages are always accessible
     assert client.get("/live").status_code == 200
+    studio = client.get("/studio")
+    assert studio.status_code == 200
+    assert "Voiceover Studio" in studio.text
 
     # Protected endpoints reject missing/invalid key
     assert client.get("/health").status_code == 401
@@ -112,6 +115,27 @@ def test_tts_stream_endpoint_and_events(tmp_path) -> None:
     assert res.headers["x-voicechat-sample-rate"] == "24000"
     assert res.headers["x-voicechat-voice"] == "af_heart"
     assert len(res.content) == 400
+
+
+def test_tts_wav_endpoint_for_studio(tmp_path) -> None:
+    settings = ServerSettings(preferences_path=tmp_path / "prefs.json")
+    app = create_app(settings, load_models_on_startup=False)
+    runtime = app.state.runtime
+
+    def _fake_stream(text: str, voice: str | None = None, speed: float | None = None):
+        yield b"\x01\x00" * 100
+
+    runtime.tts.stream_pcm16 = _fake_stream
+    client = TestClient(app)
+
+    res = client.post(
+        "/tts",
+        json={"text": "Voiceover test", "voice": "bm_george:50,bm_fable:50", "speed": 1.2},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("audio/wav")
+    assert res.content[:4] == b"RIFF"
+    assert len(runtime.events._history) == 0
 
 
 def test_ws_stt_live_partial_and_final(tmp_path, monkeypatch) -> None:

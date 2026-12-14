@@ -131,6 +131,11 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
         html = (STATIC_DIR / "live.html").read_text(encoding="utf-8")
         return HTMLResponse(content=html)
 
+    @app.get("/studio", response_class=HTMLResponse, include_in_schema=False)
+    async def studio_page() -> HTMLResponse:
+        html = (STATIC_DIR / "studio.html").read_text(encoding="utf-8")
+        return HTMLResponse(content=html)
+
     @app.get("/health", response_model=HealthResponse, dependencies=[Depends(verify_api_key)])
     async def health() -> HealthResponse:
         return HealthResponse(

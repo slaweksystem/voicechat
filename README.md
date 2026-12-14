@@ -34,8 +34,9 @@ uv sync --python 3.12 --extra server --extra client
 ```bash
 uv run voicechat-server
 ```
-Once loaded, open the **Live Transcript & Voice Selector UI** in your browser:
-- `http://localhost:8765/live` (or `http://<desktop-lan-ip>:8765/live` from another device)
+Once loaded, open the web UIs in your browser:
+- **Live Transcript & Voice Selector:** `http://localhost:8765/live` (or `http://<desktop-lan-ip>:8765/live`)
+- **Voiceover Studio (text-to-WAV + download):** `http://localhost:8765/studio` (or `http://<desktop-lan-ip>:8765/studio`)
 
 Or run the **Terminal Live Monitor** in a side pane:
 ```bash

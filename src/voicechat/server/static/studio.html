@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voicechat — Voiceover Studio</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1c2128;
+      --border: #2a313c;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --amber: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-weight: 600;
+      font-size: 16px;
+    }
+    .nav {
+      display: inline-flex;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav a:hover { color: var(--text); }
+    .nav a.active {
+      background: #21262d;
+      color: var(--text);
+    }
+    .status-note {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      max-width: 940px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px 20px;
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .section-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .meta-count {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 170px;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-family: inherit;
+      font-size: 15px;
+      line-height: 1.5;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    textarea:focus { border-color: var(--accent); }
+    textarea::placeholder { color: var(--muted); }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 680px) {
+      .controls-grid { grid-template-columns: 1fr; }
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    select, input[type="text"], input[type="range"], button {
+      background: #21262d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    select, input[type="text"] { width: 100%; }
+    input[type="text"]:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    input[type="range"] {
+      padding: 6px 0;
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 500;
+      padding: 9px 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) { background: #388bfd; }
+    button.success {
+      background: #1a472a;
+      border-color: var(--green);
+      color: #7ee787;
+    }
+    button.success:hover:not(:disabled) { background: #235c36; }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    .error-banner {
+      display: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--red);
+      background: #3d1418;
+      color: #ffa198;
+      font-size: 13px;
+    }
+    .error-banner.visible { display: block; }
+
+    .player-panel {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .player-panel.visible { display: flex; }
+    .player-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .player-meta strong { color: var(--text); }
+    audio {
+      width: 100%;
+      height: 38px;
+    }
+
+    .takes-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .take-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--purple);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .take-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .take-text {
+      font-size: 14px;
+      color: var(--text);
+      white-space: pre-wrap;
+      max-height: 72px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .take-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .take-controls audio {
+      flex: 1;
+      min-width: 200px;
+      height: 34px;
+    }
+    .empty-takes {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+      padding: 14px;
+    }
+    .footer-note {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+      padding-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Voicechat</span>
+      <nav class="nav" aria-label="Views">
+        <a id="navLive" href="/live">Live</a>
+        <a id="navStudio" href="/studio" class="active">Studio</a>
+      </nav>
+    </div>
+    <div id="connNote" class="status-note">Connecting...</div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="card-header">
+        <span class="section-label">Voiceover Script</span>
+        <span id="textStats" class="meta-count">0 words · 0 chars</span>
+      </div>
+
+      <textarea
+        id="scriptInput"
+        placeholder="Type or paste your voiceover script here..."
+        autofocus
+      ></textarea>
+
+      <div class="controls-grid">
+        <div class="field">
+          <label for="voiceSelect">
+            <span>Voice</span>
+            <span id="voiceIdBadge"></span>
+          </label>
+          <select id="voiceSelect" title="Kokoro-82M Voice"></select>
+        </div>
+
+        <div class="field">
+          <label for="customVoiceInput">
+            <span>Custom Blend Override (optional)</span>
+            <span>e.g. bm_george:50,bm_fable:50</span>
+          </label>
+          <input
+            id="customVoiceInput"
+            type="text"
+            placeholder="Leave blank to use selected voice above"
+            spellcheck="false"
+          />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="speedRange">
+          <span>Speaking Speed</span>
+          <strong id="speedLabel">1.00x</strong>
+        </label>
+        <input id="speedRange" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
+      </div>
+
+      <div id="errorBanner" class="error-banner" role="alert"></div>
+
+      <div class="actions">
+        <button id="playBtn" class="primary">Play</button>
+        <button id="downloadBtn" class="success" disabled>Download WAV</button>
+        <button id="clearBtn">Clear</button>
+        <span class="hint">Tip: press Ctrl+Enter to render &amp; play</span>
+      </div>
+
+      <div id="playerPanel" class="player-panel">
+        <div class="player-meta">
+          <span id="playerVoiceInfo"><strong>Ready</strong></span>
+          <span id="playerStats"></span>
+        </div>
+        <audio id="audioPlayer" controls></audio>
+      </div>
+    </section>
+
+    <section>
+      <div class="card-header" style="margin-bottom: 10px;">
+        <span class="section-label">Recent Renders (This Session)</span>
+        <span id="takesCount" class="meta-count">0 takes</span>
+      </div>
+      <div id="takesList" class="takes-list">
+        <div class="empty-takes">Rendered voiceovers will appear here so you can compare and download takes.</div>
+      </div>
+    </section>
+
+    <div class="footer-note">Kokoro-82M GPU Voiceover Studio · 24 kHz 16-bit WAV</div>
+  </main>
+
+  <script>
+    const scriptInput = document.getElementById("scriptInput");
+    const textStats = document.getElementById("textStats");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const voiceIdBadge = document.getElementById("voiceIdBadge");
+    const customVoiceInput = document.getElementById("customVoiceInput");
+    const speedRange = document.getElementById("speedRange");
+    const speedLabel = document.getElementById("speedLabel");
+    const playBtn = document.getElementById("playBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const errorBanner = document.getElementById("errorBanner");
+    const playerPanel = document.getElementById("playerPanel");
+    const playerVoiceInfo = document.getElementById("playerVoiceInfo");
+    const playerStats = document.getElementById("playerStats");
+    const audioPlayer = document.getElementById("audioPlayer");
+    const takesList = document.getElementById("takesList");
+    const takesCount = document.getElementById("takesCount");
+    const connNote = document.getElementById("connNote");
+    const navLive = document.getElementById("navLive");
+    const navStudio = document.getElementById("navStudio");
+
+    const params = new URLSearchParams(window.location.search);
+    const apiKey = params.get("api_key") || "";
+    const authHeaders = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+    if (apiKey) {
+      const qs = `?api_key=${encodeURIComponent(apiKey)}`;
+      navLive.href = `/live${qs}`;
+      navStudio.href = `/studio${qs}`;
+    }
+
+    const BLEND_PRESETS = [
+      { id: "bm_george:50,bm_fable:50", label: "J.A.R.V.I.S. Blend (George 50% + Fable 50%)" },
+      { id: "bf_emma:67,bf_isabella:33", label: "F.R.I.D.A.Y. Blend (Emma 67% + Isabella 33%)" },
+      { id: "bm_george:67,bm_daniel:33", label: "Crisp Butler AI (George 67% + Daniel 33%)" },
+    ];
+
+    let currentTake = null;
+    let isRendering = false;
+    const takes = [];
+
+    function showError(msg) {
+      if (!msg) {
+        errorBanner.textContent = "";
+        errorBanner.classList.remove("visible");
+        return;
+      }
+      errorBanner.textContent = msg;
+      errorBanner.classList.add("visible");
+    }
+
+    function getEffectiveVoice() {
+      const custom = customVoiceInput.value.trim();
+      return custom || voiceSelect.value;
+    }
+
+    function getCurrentKey() {
+      return JSON.stringify({
+        text: scriptInput.value.trim(),
+        voice: getEffectiveVoice(),
+        speed: Number(speedRange.value).toFixed(2),
+      });
+    }
+
+    function updateVoiceBadge() {
+      voiceIdBadge.textContent = getEffectiveVoice();
+    }
+
+    function updateStats() {
+      const text = scriptInput.value.trim();
+      const words = text ? text.split(/\s+/).length : 0;
+      textStats.textContent = `${words} ${words === 1 ? "word" : "words"} · ${text.length} chars`;
+      downloadBtn.disabled = isRendering || (!text && !currentTake);
+    }
+
+    function sanitizeFilenamePart(str) {
+      return str.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "voice";
+    }
+
+    function buildFilename(voice, speed) {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      return `voiceover-${sanitizeFilenamePart(voice)}-${speed.toFixed(2)}x-${stamp}.wav`;
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function triggerDownload(url, filename) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function renderTakesList() {
+      takesCount.textContent = `${takes.length} ${takes.length === 1 ? "take" : "takes"}`;
+      takesList.innerHTML = "";
+      if (takes.length === 0) {
+        takesList.innerHTML = '<div class="empty-takes">Rendered voiceovers will appear here so you can compare and download takes.</div>';
+        return;
+      }
+      for (const take of takes) {
+        const item = document.createElement("div");
+        item.className = "take-item";
+        item.innerHTML = `
+          <div class="take-top">
+            <span><strong>${take.voice}</strong> · ${take.speed.toFixed(2)}x · ${take.sizeLabel} · rendered in ${take.renderSec}s</span>
+            <span>${take.timeLabel}</span>
+          </div>
+          <div class="take-text"></div>
+          <div class="take-controls">
+            <audio controls src="${take.url}"></audio>
+            <button type="button" class="success">Download WAV</button>
+          </div>
+        `;
+        item.querySelector(".take-text").textContent = take.text;
+        item.querySelector("button").addEventListener("click", () => {
+          triggerDownload(take.url, take.filename);
+        });
+        takesList.appendChild(item);
+      }
+    }
+
+    async function renderVoiceover({ autoplay = true } = {}) {
+      const text = scriptInput.value.trim();
+      if (!text) {
+        showError("Enter some text to render a voiceover.");
+        scriptInput.focus();
+        return null;
+      }
+
+      showError("");
+      const voice = getEffectiveVoice();
+      const speed = parseFloat(speedRange.value);
+      const key = getCurrentKey();
+
+      isRendering = true;
+      playBtn.disabled = true;
+      downloadBtn.disabled = true;
+      playBtn.textContent = "Rendering...";
+
+      const started = performance.now();
+      try {
+        const res = await fetch("/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders },
+          body: JSON.stringify({ text, voice, speed }),
+        });
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try {
+            const err = await res.json();
+            if (err && err.detail) detail = err.detail;
+          } catch {}
+          throw new Error(detail);
+        }
+
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const renderSec = ((performance.now() - started) / 1000).toFixed(2);
+        const filename = buildFilename(voice, speed);
+        const take = {
+          key,
+          text,
+          voice,
+          speed,
+          url,
+          filename,
+          renderSec,
+          sizeLabel: formatBytes(blob.size),
+          timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        };
+
+        currentTake = take;
+        takes.unshift(take);
+        if (takes.length > 20) {
+          const removed = takes.pop();
+          URL.revokeObjectURL(removed.url);
+        }
+        renderTakesList();
+
+        playerPanel.classList.add("visible");
+        playerVoiceInfo.innerHTML = `<strong>${voice}</strong> @ ${speed.toFixed(2)}x`;
+        playerStats.textContent = `${take.sizeLabel} · rendered in ${renderSec}s`;
+        audioPlayer.src = url;
+        audioPlayer.onloadedmetadata = () => {
+          if (Number.isFinite(audioPlayer.duration)) {
+            playerStats.textContent = `${audioPlayer.duration.toFixed(1)}s audio · ${take.sizeLabel} · rendered in ${renderSec}s`;
+          }
+        };
+
+        if (autoplay) {
+          await audioPlayer.play().catch(() => {});
+        }
+        return take;
+      } catch (err) {
+        showError(`Failed to render voiceover: ${err.message || err}`);
+        return null;
+      } finally {
+        isRendering = false;
+        playBtn.disabled = false;
+        playBtn.textContent = "Play";
+        updateStats();
+      }
+    }
+
+    async function loadVoices() {
+      const res = await fetch("/voices", { headers: authHeaders });
+      if (!res.ok) return;
+      const data = await res.json();
+      voiceSelect.innerHTML = "";
+
+      const presetGroup = document.createElement("optgroup");
+      presetGroup.label = "Voice Blends";
+      const seenPresets = new Set();
+      const isActiveInCatalog = data.voices.some((v) => v.id === data.active_voice);
+      if (!isActiveInCatalog && data.active_voice) {
+        const opt = document.createElement("option");
+        opt.value = data.active_voice;
+        opt.textContent = `Active Default (${data.active_voice})`;
+        presetGroup.appendChild(opt);
+        seenPresets.add(data.active_voice);
+      }
+      for (const preset of BLEND_PRESETS) {
+        if (seenPresets.has(preset.id)) continue;
+        const opt = document.createElement("option");
+        opt.value = preset.id;
+        opt.textContent = preset.label;
+        presetGroup.appendChild(opt);
+        seenPresets.add(preset.id);
+      }
+      voiceSelect.appendChild(presetGroup);
+
+      const groups = {};
+      for (const v of data.voices) {
+        const key = `${v.accent} ${v.gender}`;
+        (groups[key] ||= []).push(v);
+      }
+      for (const [groupLabel, items] of Object.entries(groups)) {
+        const og = document.createElement("optgroup");
+        og.label = groupLabel;
+        for (const v of items) {
+          const opt = document.createElement("option");
+          opt.value = v.id;
+          opt.textContent = `${v.name} (${v.id})${v.note ? " — " + v.note : ""}`;
+          og.appendChild(opt);
+        }
+        voiceSelect.appendChild(og);
+      }
+
+      if ([...voiceSelect.options].some((o) => o.value === data.active_voice)) {
+        voiceSelect.value = data.active_voice;
+      }
+      speedRange.value = data.active_speed;
+      speedLabel.textContent = `${Number(data.active_speed).toFixed(2)}x`;
+      updateVoiceBadge();
+    }
+
+    async function loadHealth() {
+      const res = await fetch("/health", { headers: authHeaders });
+      if (!res.ok) {
+        connNote.textContent = "Server auth required (?api_key=...)";
+        return;
+      }
+      const h = await res.json();
+      connNote.textContent = `${h.gpu_name || h.tts_device} · Kokoro-82M`;
+    }
+
+    scriptInput.addEventListener("input", updateStats);
+    voiceSelect.addEventListener("change", () => {
+      customVoiceInput.value = "";
+      updateVoiceBadge();
+    });
+    customVoiceInput.addEventListener("input", updateVoiceBadge);
+    speedRange.addEventListener("input", () => {
+      speedLabel.textContent = `${Number(speedRange.value).toFixed(2)}x`;
+    });
+
+    playBtn.addEventListener("click", () => renderVoiceover({ autoplay: true }));
+
+    downloadBtn.addEventListener("click", async () => {
+      const key = getCurrentKey();
+      if (currentTake && currentTake.key === key) {
+        triggerDownload(currentTake.url, currentTake.filename);
+        return;
+      }
+      const take = await renderVoiceover({ autoplay: false });
+      if (take) {
+        triggerDownload(take.url, take.filename);
+      }
+    });
+
+    clearBtn.addEventListener("click", () => {
+      scriptInput.value = "";
+      showError("");
+      updateStats();
+      scriptInput.focus();
+    });
+
+    scriptInput.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+        ev.preventDefault();
+        renderVoiceover({ autoplay: true });
+      }
+    });
+
+    loadVoices();
+    loadHealth();
+    updateStats();
+  </script>
+</body>
+</html>
