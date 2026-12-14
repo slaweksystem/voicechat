@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voicechat — Live Transcript</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #2a313c;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --amber: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: #21262d;
+      border: 1px solid var(--border);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .pill.listening { border-color: var(--red); color: #ffa198; }
+    .pill.listening .dot { background: var(--red); animation: pulse 1s infinite; }
+    .pill.paused { border-color: var(--amber); color: #f2cc60; }
+    .pill.paused .dot { background: var(--amber); }
+    .pill.speaking { border-color: var(--purple); color: #d2a8ff; }
+    .pill.speaking .dot { background: var(--purple); animation: pulse 1s infinite; }
+    .pill.idle .dot { background: var(--green); }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.3); }
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    select, input[type="range"], button {
+      background: #21262d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 500;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary { background: #1f6feb; border-color: #388bfd; }
+    button.primary:hover:not(:disabled) { background: #388bfd; }
+    button.warn { background: #3b2e0a; border-color: var(--amber); color: #f2cc60; }
+    button.danger { background: #3d1418; border-color: var(--red); color: #ffa198; }
+    .control-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      max-width: 940px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px;
+      gap: 16px;
+      overflow: hidden;
+    }
+    .live-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      min-height: 112px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.2s;
+    }
+    .live-box.active { border-color: var(--red); box-shadow: 0 0 0 1px rgba(248, 81, 73, 0.25); }
+    .live-box.paused { border-color: var(--amber); box-shadow: 0 0 0 1px rgba(210, 153, 34, 0.25); }
+    .live-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .live-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .session-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .live-text {
+      font-size: 20px;
+      line-height: 1.4;
+      color: var(--text);
+      min-height: 28px;
+    }
+    .live-text.placeholder { color: var(--muted); font-size: 15px; font-style: italic; }
+
+    .history {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+    .msg {
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      line-height: 1.45;
+    }
+    .msg.user { border-left: 3px solid var(--accent); }
+    .msg.assistant { border-left: 3px solid var(--purple); }
+    .msg-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .msg-text { font-size: 15px; white-space: pre-wrap; }
+    .footer-note {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+      padding-bottom: 6px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Voicechat</span>
+      <span id="statusPill" class="pill idle">
+        <span class="dot"></span>
+        <span id="statusText">Connecting...</span>
+      </span>
+    </div>
+    <div class="controls">
+      <select id="voiceSelect" title="Kokoro-82M Voice"></select>
+      <span class="control-label">Speed:</span>
+      <input id="speedRange" type="range" min="0.7" max="1.5" step="0.05" value="1.0" style="width:82px" />
+      <span id="speedLabel" class="control-label">1.00x</span>
+      <span class="control-label">Pause:</span>
+      <input id="silenceRange" type="range" min="800" max="4500" step="200" value="2000" style="width:82px" title="Seconds of silence after you speak before submitting" />
+      <span id="silenceLabel" class="control-label">2.0s</span>
+      <button id="previewBtn">Preview</button>
+      <button id="saveVoiceBtn" class="primary">Save</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="liveBox" class="live-box">
+      <div class="live-top">
+        <div id="liveLabel" class="live-label">Live Voice Transcription</div>
+        <div class="session-actions">
+          <button id="pauseBtn" class="warn" disabled title="Mute mic while you think without ending voice chat">Pause Mic</button>
+          <button id="sendNowBtn" disabled title="Finish current utterance and send to Orca immediately">Send Now</button>
+          <button id="endChatBtn" class="danger" disabled title="Exit continuous voice chat loop cleanly">End Voice Chat</button>
+        </div>
+      </div>
+      <div id="liveText" class="live-text placeholder">Waiting for Orca to start listening...</div>
+    </section>
+
+    <section id="history" class="history"></section>
+    <div id="connNote" class="footer-note">RTX 5070 Ti GPU Speech Server</div>
+  </main>
+
+  <audio id="previewAudio" hidden></audio>
+
+  <script>
+    const statusPill = document.getElementById("statusPill");
+    const statusText = document.getElementById("statusText");
+    const liveBox = document.getElementById("liveBox");
+    const liveLabel = document.getElementById("liveLabel");
+    const liveText = document.getElementById("liveText");
+    const historyEl = document.getElementById("history");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const speedRange = document.getElementById("speedRange");
+    const speedLabel = document.getElementById("speedLabel");
+    const silenceRange = document.getElementById("silenceRange");
+    const silenceLabel = document.getElementById("silenceLabel");
+    const previewBtn = document.getElementById("previewBtn");
+    const saveVoiceBtn = document.getElementById("saveVoiceBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const sendNowBtn = document.getElementById("sendNowBtn");
+    const endChatBtn = document.getElementById("endChatBtn");
+    const previewAudio = document.getElementById("previewAudio");
+    const connNote = document.getElementById("connNote");
+
+    const params = new URLSearchParams(window.location.search);
+    const apiKey = params.get("api_key") || "";
+    const authHeaders = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+
+    let currentState = "idle";
+    let waitStartMs = null;
+    let timerHandle = null;
+
+    function formatElapsed(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const m = Math.floor(totalSec / 60);
+      const s = String(totalSec % 60).padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    function updateTimer() {
+      if (!waitStartMs || (currentState !== "listening" && currentState !== "paused")) {
+        liveLabel.textContent = "Live Voice Transcription";
+        return;
+      }
+      const prefix = currentState === "paused" ? "Paused (Thinking)" : "Listening (No timeout — take your time)";
+      liveLabel.textContent = `${prefix} · ${formatElapsed(Date.now() - waitStartMs)}`;
+    }
+
+    function setState(state) {
+      const wasActive = currentState === "listening" || currentState === "paused";
+      const isActive = state === "listening" || state === "paused";
+      currentState = state;
+
+      statusPill.className = `pill ${state}`;
+      const labels = {
+        idle: "Ready",
+        listening: "Listening...",
+        paused: "Paused (Thinking)",
+        speaking: "Speaking...",
+      };
+      statusText.textContent = labels[state] || state;
+      liveBox.classList.toggle("active", state === "listening");
+      liveBox.classList.toggle("paused", state === "paused");
+
+      pauseBtn.disabled = !isActive;
+      sendNowBtn.disabled = !isActive;
+      endChatBtn.disabled = !isActive;
+      pauseBtn.textContent = state === "paused" ? "Resume Mic" : "Pause Mic";
+
+      if (isActive && !wasActive) {
+        waitStartMs = Date.now();
+        clearInterval(timerHandle);
+        timerHandle = setInterval(updateTimer, 1000);
+      } else if (!isActive) {
+        waitStartMs = null;
+        clearInterval(timerHandle);
+      }
+      updateTimer();
+
+      if (state === "listening" && liveText.classList.contains("placeholder")) {
+        liveText.textContent = "Listening — think as long as you need, then speak whenever you're ready...";
+      } else if (state === "paused" && liveText.classList.contains("placeholder")) {
+        liveText.textContent = "Mic paused while you think — click 'Resume Mic' when ready to reply.";
+      } else if (state === "idle") {
+        liveText.className = "live-text placeholder";
+        liveText.textContent = "Waiting for Orca to start listening...";
+      } else if (state === "speaking") {
+        liveText.className = "live-text placeholder";
+        liveText.textContent = "Orca is speaking...";
+      }
+    }
+
+    function setPartial(text) {
+      liveBox.classList.add("active");
+      liveText.className = "live-text";
+      liveText.textContent = text;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "";
+      try {
+        return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      } catch {
+        return "";
+      }
+    }
+
+    function appendMessage(entry) {
+      const div = document.createElement("div");
+      div.className = `msg ${entry.role}`;
+      const label = entry.role === "user"
+        ? `You${entry.duration_s ? ` (${entry.duration_s}s)` : ""}`
+        : `Orca${entry.voice ? ` · ${entry.voice}` : ""}`;
+      div.innerHTML = `
+        <div class="msg-meta">
+          <span>${label}</span>
+          <span>${formatTime(entry.timestamp)}</span>
+        </div>
+        <div class="msg-text"></div>
+      `;
+      div.querySelector(".msg-text").textContent = entry.text;
+      historyEl.prepend(div);
+    }
+
+    async function sendSessionControl(action) {
+      await fetch("/session/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ action }),
+      });
+    }
+
+    pauseBtn.addEventListener("click", () => sendSessionControl("toggle_pause"));
+    sendNowBtn.addEventListener("click", () => sendSessionControl("send_now"));
+    endChatBtn.addEventListener("click", () => sendSessionControl("end_chat"));
+
+    async function loadVoices() {
+      const res = await fetch("/voices", { headers: authHeaders });
+      if (!res.ok) return;
+      const data = await res.json();
+      voiceSelect.innerHTML = "";
+      const groups = {};
+      for (const v of data.voices) {
+        const key = `${v.accent} ${v.gender}`;
+        (groups[key] ||= []).push(v);
+      }
+      for (const [groupLabel, items] of Object.entries(groups)) {
+        const og = document.createElement("optgroup");
+        og.label = groupLabel;
+        for (const v of items) {
+          const opt = document.createElement("option");
+          opt.value = v.id;
+          opt.textContent = `${v.name} (${v.id})${v.note ? " — " + v.note : ""}`;
+          og.appendChild(opt);
+        }
+        voiceSelect.appendChild(og);
+      }
+      if ([...voiceSelect.options].some(o => o.value === data.active_voice)) {
+        voiceSelect.value = data.active_voice;
+      }
+      speedRange.value = data.active_speed;
+      speedLabel.textContent = `${Number(data.active_speed).toFixed(2)}x`;
+      if (data.silence_ms) {
+        silenceRange.value = data.silence_ms;
+        silenceLabel.textContent = `${(data.silence_ms / 1000).toFixed(1)}s`;
+      }
+    }
+
+    async function loadHealth() {
+      const res = await fetch("/health", { headers: authHeaders });
+      if (!res.ok) return;
+      const h = await res.json();
+      connNote.textContent = `${h.gpu_name || h.whisper_device} · Whisper ${h.whisper_model} · Kokoro-82M (${h.active_voice}) · Silence pause ${(h.silence_ms / 1000).toFixed(1)}s`;
+    }
+
+    speedRange.addEventListener("input", () => {
+      speedLabel.textContent = `${Number(speedRange.value).toFixed(2)}x`;
+    });
+
+    silenceRange.addEventListener("input", () => {
+      silenceLabel.textContent = `${(Number(silenceRange.value) / 1000).toFixed(1)}s`;
+    });
+
+    previewBtn.addEventListener("click", async () => {
+      previewBtn.disabled = true;
+      previewBtn.textContent = "Playing...";
+      try {
+        const voice = voiceSelect.value;
+        const speed = parseFloat(speedRange.value);
+        const res = await fetch("/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders },
+          body: JSON.stringify({
+            text: `Hi there! I'm speaking with the ${voice.replace("_", " ")} voice on your RTX 5070 Ti.`,
+            voice,
+            speed,
+          }),
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          previewAudio.src = URL.createObjectURL(blob);
+          await previewAudio.play();
+        }
+      } finally {
+        previewBtn.disabled = false;
+        previewBtn.textContent = "Preview";
+      }
+    });
+
+    saveVoiceBtn.addEventListener("click", async () => {
+      const voice = voiceSelect.value;
+      const speed = parseFloat(speedRange.value);
+      const silence_ms = parseInt(silenceRange.value, 10);
+      const res = await fetch("/voices/default", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ voice, speed, silence_ms }),
+      });
+      if (res.ok) {
+        saveVoiceBtn.textContent = "Saved!";
+        setTimeout(() => (saveVoiceBtn.textContent = "Save"), 1200);
+        loadHealth();
+      }
+    });
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const qs = apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : "";
+      const ws = new WebSocket(`${proto}//${location.host}/ws/events${qs}`);
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "snapshot") {
+          historyEl.innerHTML = "";
+          for (const item of msg.history || []) appendMessage(item);
+          setState(msg.state || "idle");
+          if (msg.partial_text) setPartial(msg.partial_text);
+          if (msg.silence_ms) {
+            silenceRange.value = msg.silence_ms;
+            silenceLabel.textContent = `${(msg.silence_ms / 1000).toFixed(1)}s`;
+          }
+        } else if (msg.type === "state") {
+          setState(msg.state);
+        } else if (msg.type === "partial") {
+          setPartial(msg.text);
+        } else if (msg.type === "final") {
+          if (msg.text) {
+            appendMessage({ role: "user", text: msg.text, duration_s: msg.duration_s, timestamp: msg.timestamp });
+          }
+          setState("idle");
+        } else if (msg.type === "speaking") {
+          setState("speaking");
+          if (msg.text) {
+            appendMessage({ role: "assistant", text: msg.text, voice: msg.voice, timestamp: msg.timestamp });
+          }
+        } else if (msg.type === "voice_changed") {
+          if ([...voiceSelect.options].some(o => o.value === msg.voice)) {
+            voiceSelect.value = msg.voice;
+          }
+          if (msg.speed) {
+            speedRange.value = msg.speed;
+            speedLabel.textContent = `${Number(msg.speed).toFixed(2)}x`;
+          }
+          if (msg.silence_ms) {
+            silenceRange.value = msg.silence_ms;
+            silenceLabel.textContent = `${(msg.silence_ms / 1000).toFixed(1)}s`;
+          }
+          loadHealth();
+        }
+      };
+
+      ws.onclose = () => {
+        statusText.textContent = "Reconnecting...";
+        setTimeout(connectWS, 1500);
+      };
+    }
+
+    loadVoices();
+    loadHealth();
+    connectWS();
+  </script>
+</body>
+</html>

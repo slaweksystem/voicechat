@@ -1,0 +1,21 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Env / local config
+.env
+.mcp.json
+*.local.json
+
+# Audio / models cache
+*.wav
+*.mp3
+*.pcm
+models/
