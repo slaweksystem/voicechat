@@ -239,7 +239,7 @@
       <div class="live-top">
         <div id="liveLabel" class="live-label">Live Voice Transcription</div>
         <div class="session-actions">
-          <button id="pauseBtn" class="warn" disabled title="Mute mic while you think without ending voice chat">Pause Mic</button>
+          <button id="pauseBtn" class="warn" title="Pause or pre-pause mic anytime (stays paused when agent returns)">Pause Mic</button>
           <button id="sendNowBtn" disabled title="Finish current utterance and send to Orca immediately">Send Now</button>
           <button id="endChatBtn" class="danger" disabled title="Exit continuous voice chat loop cleanly">End Voice Chat</button>
         </div>
@@ -283,6 +283,7 @@
     }
 
     let currentState = "idle";
+    let micPaused = false;
     let waitStartMs = null;
     let timerHandle = null;
 
@@ -295,33 +296,78 @@
 
     function updateTimer() {
       if (!waitStartMs || (currentState !== "listening" && currentState !== "paused")) {
-        liveLabel.textContent = "Live Voice Transcription";
+        liveLabel.textContent = micPaused && currentState === "idle"
+          ? "Live Voice Transcription · Mic Pre-Paused"
+          : "Live Voice Transcription";
         return;
       }
       const prefix = currentState === "paused" ? "Paused (Thinking)" : "Listening (No timeout — take your time)";
       liveLabel.textContent = `${prefix} · ${formatElapsed(Date.now() - waitStartMs)}`;
     }
 
+    function setMicPaused(paused) {
+      micPaused = Boolean(paused);
+      renderState();
+    }
+
+    function renderState() {
+      const state = currentState;
+      const isActive = state === "listening" || state === "paused";
+      const effectivePaused = state === "paused" || micPaused;
+
+      if (state === "idle" && micPaused) {
+        statusPill.className = "pill paused";
+        statusText.textContent = "Mic Paused";
+      } else if (state === "speaking" && micPaused) {
+        statusPill.className = "pill speaking";
+        statusText.textContent = "Speaking (Mic Paused)";
+      } else {
+        statusPill.className = `pill ${state}`;
+        const labels = {
+          idle: "Ready",
+          listening: "Listening...",
+          paused: "Paused (Thinking)",
+          speaking: "Speaking...",
+        };
+        statusText.textContent = labels[state] || state;
+      }
+
+      liveBox.classList.toggle("active", state === "listening");
+      liveBox.classList.toggle("paused", effectivePaused && state !== "listening");
+
+      pauseBtn.disabled = false;
+      sendNowBtn.disabled = !isActive;
+      endChatBtn.disabled = !isActive;
+      pauseBtn.textContent = effectivePaused ? "Resume Mic" : "Pause Mic";
+
+      updateTimer();
+
+      if (state === "listening" && liveText.classList.contains("placeholder")) {
+        liveText.textContent = "Listening — think as long as you need, then speak whenever you're ready...";
+      } else if (state === "paused" && liveText.classList.contains("placeholder")) {
+        liveText.textContent = "Mic paused while you think — click 'Resume Mic' when ready to reply.";
+      } else if (state === "idle") {
+        liveText.className = "live-text placeholder";
+        liveText.textContent = micPaused
+          ? "Mic paused — agent's next reply will wait paused until you click 'Resume Mic'."
+          : "Waiting for Orca to start listening...";
+      } else if (state === "speaking") {
+        liveText.className = "live-text placeholder";
+        liveText.textContent = micPaused
+          ? "Orca is speaking... (mic will stay paused afterward)"
+          : "Orca is speaking...";
+      }
+    }
+
     function setState(state) {
       const wasActive = currentState === "listening" || currentState === "paused";
       const isActive = state === "listening" || state === "paused";
       currentState = state;
-
-      statusPill.className = `pill ${state}`;
-      const labels = {
-        idle: "Ready",
-        listening: "Listening...",
-        paused: "Paused (Thinking)",
-        speaking: "Speaking...",
-      };
-      statusText.textContent = labels[state] || state;
-      liveBox.classList.toggle("active", state === "listening");
-      liveBox.classList.toggle("paused", state === "paused");
-
-      pauseBtn.disabled = !isActive;
-      sendNowBtn.disabled = !isActive;
-      endChatBtn.disabled = !isActive;
-      pauseBtn.textContent = state === "paused" ? "Resume Mic" : "Pause Mic";
+      if (state === "paused") {
+        micPaused = true;
+      } else if (state === "listening") {
+        micPaused = false;
+      }
 
       if (isActive && !wasActive) {
         waitStartMs = Date.now();
@@ -331,19 +377,7 @@
         waitStartMs = null;
         clearInterval(timerHandle);
       }
-      updateTimer();
-
-      if (state === "listening" && liveText.classList.contains("placeholder")) {
-        liveText.textContent = "Listening — think as long as you need, then speak whenever you're ready...";
-      } else if (state === "paused" && liveText.classList.contains("placeholder")) {
-        liveText.textContent = "Mic paused while you think — click 'Resume Mic' when ready to reply.";
-      } else if (state === "idle") {
-        liveText.className = "live-text placeholder";
-        liveText.textContent = "Waiting for Orca to start listening...";
-      } else if (state === "speaking") {
-        liveText.className = "live-text placeholder";
-        liveText.textContent = "Orca is speaking...";
-      }
+      renderState();
     }
 
     function setPartial(text) {
@@ -379,11 +413,17 @@
     }
 
     async function sendSessionControl(action) {
-      await fetch("/session/control", {
+      const res = await fetch("/session/control", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({ action }),
       });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.mic_paused === "boolean") {
+          setMicPaused(data.mic_paused);
+        }
+      }
     }
 
     pauseBtn.addEventListener("click", () => sendSessionControl("toggle_pause"));
@@ -498,6 +538,7 @@
         if (msg.type === "snapshot") {
           historyEl.innerHTML = "";
           for (const item of msg.history || []) appendMessage(item);
+          micPaused = Boolean(msg.mic_paused);
           setState(msg.state || "idle");
           if (msg.partial_text) setPartial(msg.partial_text);
           if (msg.silence_ms) {
@@ -506,6 +547,8 @@
           }
         } else if (msg.type === "state") {
           setState(msg.state);
+        } else if (msg.type === "mic_pause_changed") {
+          setMicPaused(msg.paused);
         } else if (msg.type === "partial") {
           setPartial(msg.text);
         } else if (msg.type === "final") {

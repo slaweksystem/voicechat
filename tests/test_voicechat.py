@@ -252,4 +252,68 @@ async def test_ws_events_unblocks_uvicorn_graceful_shutdown(tmp_path) -> None:
             await asyncio.gather(serve_task, return_exceptions=True)
 
 
+def test_pre_pause_persists_into_next_stt_session_and_resumes(tmp_path, monkeypatch) -> None:
+    import voicechat.server.app as app_module
+    from voicechat.protocol import STT_FRAME_BYTES
+
+    class FakeVAD:
+        def __init__(self, threshold: float = 0.5) -> None:
+            self.calls = 0
+
+        def is_speech(self, _pcm16_bytes: bytes) -> bool:
+            self.calls += 1
+            return self.calls <= 6
+
+    monkeypatch.setattr(app_module, "SileroVADSession", FakeVAD)
+
+    settings = ServerSettings(
+        preferences_path=tmp_path / "prefs.json",
+        partial_interval_ms=0,
+    )
+    app = create_app(settings, load_models_on_startup=False)
+    app.state.runtime.stt.transcribe = lambda _audio, final=True: "resumed hello"
+    client = TestClient(app)
+
+    # Pre-pause while idle (no active STT session yet)
+    res = client.post("/session/control", json={"action": "toggle_pause"})
+    assert res.status_code == 200
+    assert res.json()["active_sessions"] == 0
+    assert res.json()["mic_paused"] is True
+
+    # New /ws/events subscriber immediately sees mic_paused=True
+    with client.websocket_connect("/ws/events") as ev_ws:
+        snap = ev_ws.receive_json()
+        assert snap["type"] == "snapshot"
+        assert snap["mic_paused"] is True
+
+    # When the agent returns and opens /ws/stt, it starts paused and ignores frames until resumed
+    silent_frame = b"\x00" * STT_FRAME_BYTES
+    with client.websocket_connect("/ws/stt?silence_ms=320&speech_timeout_s=0") as ws:
+        assert app.state.runtime.events.snapshot()["state"] == "paused"
+        # Frames sent while paused must be ignored (no speech_started)
+        for _ in range(10):
+            ws.send_bytes(silent_frame)
+
+        # Resume mic
+        res2 = client.post("/session/control", json={"action": "toggle_pause"})
+        assert res2.status_code == 200
+        assert res2.json()["active_sessions"] == 1
+        assert res2.json()["mic_paused"] is False
+
+        # Now audio is captured and finalized normally
+        for _ in range(20):
+            ws.send_bytes(silent_frame)
+
+        received: list[dict] = []
+        while True:
+            msg = ws.receive_json()
+            received.append(msg)
+            if msg["type"] == "final":
+                break
+
+    assert any(m["type"] == "speech_started" for m in received)
+    assert received[-1]["text"] == "resumed hello"
+
+
+
 

@@ -27,7 +27,15 @@ def _fmt_time(iso: str | None) -> str:
         return ""
 
 
-def _render_status(state: str, partial_text: str, voice: str, speed: float, url: str) -> Panel:
+def _render_status(
+    state: str,
+    partial_text: str,
+    voice: str,
+    speed: float,
+    url: str,
+    *,
+    mic_paused: bool = False,
+) -> Panel:
     if state == "listening":
         header = Text("● LISTENING ", style="bold red")
         body = Text(partial_text or "Take your time — start speaking whenever you're ready...", style="bold white" if partial_text else "italic dim")
@@ -37,9 +45,17 @@ def _render_status(state: str, partial_text: str, voice: str, speed: float, url:
         body = Text(partial_text or "Mic muted — click Resume Mic on /live when ready.", style="italic yellow")
         border = "yellow"
     elif state == "speaking":
-        header = Text("● SPEAKING ", style="bold magenta")
-        body = Text(f"Orca is speaking ({voice} @ {speed:.2f}x)...", style="italic magenta")
+        header = Text("● SPEAKING (MIC PAUSED) " if mic_paused else "● SPEAKING ", style="bold magenta")
+        body = Text(
+            f"Orca is speaking ({voice} @ {speed:.2f}x)..."
+            + (" [mic will stay paused afterward]" if mic_paused else ""),
+            style="italic magenta",
+        )
         border = "magenta"
+    elif mic_paused:
+        header = Text("● MIC PAUSED ", style="bold yellow")
+        body = Text("Mic pre-paused — agent's next reply will wait paused until you click Resume Mic.", style="italic yellow")
+        border = "yellow"
     else:
         header = Text("● READY ", style="bold green")
         body = Text("Waiting for Orca to start listening...", style="dim")
@@ -60,9 +76,10 @@ async def _run_monitor(settings: ClientSettings) -> None:
     partial_text = ""
     voice = settings.tts_voice or "af_heart"
     speed = settings.tts_speed or 1.0
+    mic_paused = False
 
     with Live(
-        _render_status(state, partial_text, voice, speed, settings.http_base_url),
+        _render_status(state, partial_text, voice, speed, settings.http_base_url, mic_paused=mic_paused),
         console=console,
         refresh_per_second=12,
     ) as live:
@@ -78,12 +95,19 @@ async def _run_monitor(settings: ClientSettings) -> None:
                             partial_text = msg.get("partial_text", "")
                             voice = msg.get("active_voice", voice)
                             speed = float(msg.get("active_speed", speed))
+                            mic_paused = bool(msg.get("mic_paused", False))
                             for entry in msg.get("history", [])[-10:]:
                                 _print_entry(live.console, entry)
                         elif mtype == "state":
                             state = msg.get("state", "idle")
-                            if state != "listening":
+                            if state == "paused":
+                                mic_paused = True
+                            elif state == "listening":
+                                mic_paused = False
+                            if state not in ("listening", "paused"):
                                 partial_text = ""
+                        elif mtype == "mic_pause_changed":
+                            mic_paused = bool(msg.get("paused", False))
                         elif mtype == "partial":
                             state = "listening"
                             partial_text = msg.get("text", "")
@@ -118,7 +142,16 @@ async def _run_monitor(settings: ClientSettings) -> None:
                             voice = msg.get("voice", voice)
                             speed = float(msg.get("speed", speed))
 
-                        live.update(_render_status(state, partial_text, voice, speed, settings.http_base_url))
+                        live.update(
+                            _render_status(
+                                state,
+                                partial_text,
+                                voice,
+                                speed,
+                                settings.http_base_url,
+                                mic_paused=mic_paused,
+                            )
+                        )
             except (OSError, websockets.WebSocketException):
                 live.update(
                     Panel(

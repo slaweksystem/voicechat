@@ -24,6 +24,7 @@ class LiveEventBus:
         self._active_voice: str = "af_heart"
         self._active_speed: float = 1.0
         self._silence_ms: int = 2000
+        self._mic_paused: bool = False
 
     def set_voice_meta(self, voice: str, speed: float, silence_ms: int = 2000) -> None:
         self._active_voice = voice
@@ -38,6 +39,7 @@ class LiveEventBus:
             "active_voice": self._active_voice,
             "active_speed": self._active_speed,
             "silence_ms": self._silence_ms,
+            "mic_paused": self._mic_paused,
             "history": list(self._history),
             "timestamp": _utc_iso(),
         }
@@ -94,6 +96,8 @@ class LiveEventBus:
             self._active_speed = float(payload.get("speed", self._active_speed))
             if payload.get("silence_ms") is not None:
                 self._silence_ms = int(payload["silence_ms"])
+        elif event_type == "mic_pause_changed":
+            self._mic_paused = bool(payload.get("paused", False))
 
         for queue in list(self._subscribers):
             if queue.full():

@@ -46,6 +46,7 @@ class ServerRuntime:
         initial_voice = str(persisted.get("tts_voice") or settings.tts_voice)
         initial_speed = float(persisted.get("tts_speed") or settings.tts_speed)
         self.active_silence_ms = int(persisted.get("silence_ms") or settings.default_silence_ms)
+        self.mic_paused: bool = False
         self.stt_controls: set[asyncio.Queue[str]] = set()
 
         self.events = LiveEventBus()
@@ -186,8 +187,29 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
 
     @app.post("/session/control", dependencies=[Depends(verify_api_key)])
     async def session_control(body: SessionControlRequest) -> dict[str, object]:
-        delivered = runtime.dispatch_session_control(body.action)
-        return {"action": body.action, "active_sessions": delivered}
+        action = body.action
+        dispatch_action = action
+        if action == "pause":
+            runtime.mic_paused = True
+            await runtime.events.publish({"type": "mic_pause_changed", "paused": True})
+        elif action == "resume":
+            runtime.mic_paused = False
+            await runtime.events.publish({"type": "mic_pause_changed", "paused": False})
+        elif action == "toggle_pause":
+            runtime.mic_paused = not runtime.mic_paused
+            dispatch_action = "pause" if runtime.mic_paused else "resume"
+            await runtime.events.publish({"type": "mic_pause_changed", "paused": runtime.mic_paused})
+        elif action == "end_chat":
+            if runtime.mic_paused:
+                runtime.mic_paused = False
+                await runtime.events.publish({"type": "mic_pause_changed", "paused": False})
+
+        delivered = runtime.dispatch_session_control(dispatch_action)
+        return {
+            "action": action,
+            "active_sessions": delivered,
+            "mic_paused": runtime.mic_paused,
+        }
 
     @app.post("/tts", dependencies=[Depends(verify_api_key)])
     async def synthesize_wav(body: TTSRequest, publish: bool = Query(default=False)) -> Response:
@@ -350,19 +372,18 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
         pending_pcm = bytearray()
 
         speech_started = False
-        paused = False
+        paused = runtime.mic_paused
         consecutive_speech = 0
         consecutive_silence = 0
         last_partial_text = ""
         last_partial_time = 0.0
         partial_task: asyncio.Task[str] | None = None
         start_time = time.monotonic()
-        speech_start_time: float | None = None
         stop_requested = False
         cancelled = False
         disconnected = False
 
-        await runtime.events.publish({"type": "state", "state": "listening"})
+        await runtime.events.publish({"type": "state", "state": "paused" if paused else "listening"})
 
         async def _drain_controls() -> None:
             nonlocal paused, stop_requested, cancelled, start_time, consecutive_silence
@@ -418,7 +439,8 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
                     await runtime.events.publish({"type": "state", "state": "idle"})
                     return
 
-                if speech_started and not paused and speech_start_time is not None and (now - speech_start_time) >= max_duration_s:
+                recorded_s = len(speech_buffer) / (STT_SAMPLE_RATE * 2)
+                if speech_started and not paused and recorded_s >= max_duration_s:
                     break
 
                 try:
@@ -461,7 +483,6 @@ def create_app(settings: ServerSettings | None = None, *, load_models_on_startup
                             consecutive_speech += 1
                             if consecutive_speech >= 3:
                                 speech_started = True
-                                speech_start_time = time.monotonic()
                                 for pre in preroll:
                                     speech_buffer.extend(pre)
                                 preroll.clear()
